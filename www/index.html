@@ -577,7 +577,7 @@ function startNative(){
   document.querySelector('label[for="file"]').style.display='none';
   $('btnPause').hidden=false;$('btnClear').hidden=false;$('diag').hidden=false;
   setSrc('file','Démarrage…');diag('Application native détectée');
-  try{nat.plugin=window.Capacitor.registerPlugin('WifiInfo');diag('Plugin WifiInfo enregistré')}catch(e){diag('registerPlugin a échoué : '+e);setSrc('file','Plugin Wi-Fi absent de l\u2019application');return}
+  try{nat.plugin=(typeof window.Capacitor.registerPlugin==='function')?window.Capacitor.registerPlugin('WifiInfo'):window.Capacitor.Plugins.WifiInfo;diag('Plugin WifiInfo enregistré')}catch(e){diag('registerPlugin a échoué : '+e);setSrc('file','Plugin Wi-Fi absent de l\u2019application');return}
   nat.plugin.checkPermissions().then(function(r){nat.perm=JSON.stringify(r);diag('checkPermissions '+nat.perm)}).catch(function(e){diag('checkPermissions a échoué : '+(e&&e.message||e))}).then(function(){
     setSrc('file','Autorisation de localisation en attente');
     return nat.plugin.requestPermissions();
