@@ -66,6 +66,7 @@ button,input,select{font:inherit;color:inherit}
   <button class="btn" id="btnPause" type="button" hidden>Pause</button>
   <button class="btn" id="btnClear" type="button" hidden>Effacer</button>
 </div>
+<section class="card" id="diag" hidden style="margin-top:16px"><h2>Diagnostic Android</h2><pre id="diagTxt" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)">...</pre></section>
 <div class="drop" id="drop">Glissez ici un fichier CSV produit par le collecteur, ou collez son contenu (Ctrl+V) dans cette page.</div>
 
 <style>
@@ -526,7 +527,14 @@ function tryLive(){
 }
 
 /* ---------- application Android : lecture du Wi-Fi du téléphone ---------- */
-function isNative(){try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())}catch(e){return false}}
+function isNative(){
+  /* Uniquement l'application Android de mesure : l'app Claude (iOS ou Android) expose aussi Capacitor. */
+  try{
+    var C=window.Capacitor;
+    if(!C||!C.isNativePlatform||!C.isNativePlatform()||!C.getPlatform||C.getPlatform()!=='android')return false;
+    return location.hostname==='localhost'||!!(C.isPluginAvailable&&C.isPluginAvailable('WifiInfo'));
+  }catch(e){return false}
+}
 var RADIO={4:'802.11n',5:'802.11ac',6:'802.11ax',7:'802.11be',8:'802.11ad'};
 function chanOf(f){
   if(!f)return{ch:null,band:''};
@@ -535,7 +543,14 @@ function chanOf(f){
   if(f>=5925&&f<=7125)return{ch:Math.round((f-5950)/5),band:'6 GHz'};
   return{ch:null,band:''};
 }
-var nat={plugin:null,paused:false,n:0};
+var nat={plugin:null,paused:false,n:0,log:[],last:null,perm:'?'};
+function diag(msg){
+  if(msg)nat.log.push(fmtT(Date.now())+' '+msg);if(nat.log.length>6)nat.log.shift();
+  var t='Permission : '+nat.perm+'\nRelevés : '+state.samples.length+'\n';
+  t+='Dernière réponse d\u2019Android :\n'+(nat.last?JSON.stringify(nat.last):'(aucune)')+'\n\nJournal :\n'+nat.log.join('\n');
+  $('diagTxt').textContent=t;
+}
+window.addEventListener('error',function(e){if(isNative())diag('Erreur JS : '+e.message)});
 function nativeSample(i){
   var c=chanOf(i.frequency),ok=i.connected&&i.bssid;
   var rssi=i.connected?i.rssi:null;
@@ -546,6 +561,7 @@ function nativeSample(i){
 function nativePoll(){
   if(nat.paused)return;
   nat.plugin.getInfo().then(function(i){
+    nat.last=i;diag();
     if(!i.permission){setSrc('file','Localisation refusée : autorisez-la dans les réglages de l\u2019application');return}
     if(!i.locationOn){setSrc('file','Activez la localisation du téléphone pour lire la borne');return}
     if(i.connected&&!i.bssid){setSrc('file','Borne illisible : vérifiez l\u2019autorisation de localisation précise');return}
@@ -553,17 +569,22 @@ function nativePoll(){
     state.samples.push(s);if(state.samples.length>7200)state.samples.shift();
     setSrc('live','Téléphone · '+state.samples.length+' relevés');
     refresh();
-  }).catch(function(e){setSrc('file','Lecture du Wi-Fi impossible : '+(e&&e.message||e))});
+  }).catch(function(e){var m=String(e&&e.message||e);diag('getInfo a échoué : '+m);setSrc('file','Lecture du Wi-Fi impossible : '+m)});
 }
 function startNative(){
-  nat.plugin=window.Capacitor.registerPlugin('WifiInfo');
   state.live=true;state.name='phone';state.samples=[];
   $('drop').style.display='none';$('btnHelp').style.display='none';$('btnDemo').style.display='none';
-  $('btnPause').hidden=false;$('btnClear').hidden=false;
-  setSrc('file','Autorisation de localisation en attente');
-  nat.plugin.requestPermissions().then(function(){
+  document.querySelector('label[for="file"]').style.display='none';
+  $('btnPause').hidden=false;$('btnClear').hidden=false;$('diag').hidden=false;
+  setSrc('file','Démarrage…');diag('Application native détectée');
+  try{nat.plugin=window.Capacitor.registerPlugin('WifiInfo');diag('Plugin WifiInfo enregistré')}catch(e){diag('registerPlugin a échoué : '+e);setSrc('file','Plugin Wi-Fi absent de l\u2019application');return}
+  nat.plugin.checkPermissions().then(function(r){nat.perm=JSON.stringify(r);diag('checkPermissions '+nat.perm)}).catch(function(e){diag('checkPermissions a échoué : '+(e&&e.message||e))}).then(function(){
+    setSrc('file','Autorisation de localisation en attente');
+    return nat.plugin.requestPermissions();
+  }).then(function(r){
+    nat.perm=JSON.stringify(r);diag('requestPermissions '+nat.perm);
     nativePoll();state.timer=setInterval(nativePoll,1000);
-  }).catch(function(){setSrc('file','Localisation refusée')});
+  }).catch(function(e){diag('requestPermissions a échoué : '+(e&&e.message||e));setSrc('file','Localisation refusée ou indisponible');nativePoll();state.timer=setInterval(nativePoll,1000)});
 }
 $('btnPause').addEventListener('click',function(){nat.paused=!nat.paused;this.textContent=nat.paused?'Reprendre':'Pause';setSrc(nat.paused?'file':'live',nat.paused?'En pause · '+state.samples.length+' relevés':'Téléphone · '+state.samples.length+' relevés')});
 $('btnClear').addEventListener('click',function(){state.samples=[];state.view=null;nat.n=0;if(!nat.plugin){return}A=null;['nowName','nowDbm','nowPct','nowMeta'].forEach(function(k){$(k).textContent='-'});refresh()});
