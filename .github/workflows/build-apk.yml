@@ -18,8 +18,16 @@ jobs:
       - run: npx cap sync android
       - run: chmod +x gradlew
         working-directory: android
-      - run: ./gradlew assembleDebug
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
         working-directory: android
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            echo "Tentative $i echouee, nouvel essai dans 60 s"
+            sleep 60
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: roaming-wifi-debug-apk
